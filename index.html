@@ -126,7 +126,14 @@ header .btn{padding:8px 15px;font-size:14px}
 .btn-panier{position:relative;width:40px;height:40px;border-radius:50%;background:#1c1c1c;color:#fff;font-size:18px;border:1px solid #3a3222;display:flex;align-items:center;justify-content:center;text-decoration:none;flex:0 0 40px}
 .btn-panier i{position:absolute;top:-4px;right:-4px;background:var(--or);color:#111;font-style:normal;font-size:11px;font-weight:700;border-radius:10px;min-width:18px;height:18px;line-height:18px;text-align:center;padding:0 4px}
 .dispo{display:grid;grid-template-columns:1fr 1fr;gap:12px}
-.dispo .art{background:#fff;border-radius:14px;overflow:hidden;display:flex;flex-direction:column;border:1px solid var(--ligne)}
+.dispo .art{background:#fff;border-radius:14px;overflow:hidden;display:flex;flex-direction:column;border:1px solid var(--ligne);position:relative}
+.dispo .art .coeur{position:absolute;top:8px;right:8px;width:36px;height:36px;border-radius:50%;background:rgba(255,255,255,.92);color:#b9b2a6;font-size:19px;line-height:1;display:flex;align-items:center;justify-content:center;box-shadow:0 1px 4px rgba(0,0,0,.15);z-index:2;padding:0;margin:0}
+.dispo .art .coeur.on{color:#d6336c}
+.dispo .art .promo-badge{position:absolute;top:8px;left:8px;background:#d6336c;color:#fff;font-size:11.5px;font-weight:700;border-radius:20px;padding:3px 9px;z-index:2;letter-spacing:.5px}
+.dispo .art .px s{color:#9a948a;font-weight:500;margin-right:6px;font-size:13px}
+.dispo .art .px .pp{color:#d6336c}
+.dispo .art .reste{font-size:12px;color:#8a8378}
+.qte{display:inline-flex;align-items:center;gap:6px;margin-top:4px}.qte button{width:26px!important;height:26px!important;flex:0 0 26px!important;font-size:15px}.qte em{font-style:normal;font-weight:700;min-width:16px;text-align:center}
 .dispo .art img{width:100%;aspect-ratio:1/1;object-fit:cover;cursor:zoom-in;background:#eee}
 .dispo .art .bas{padding:10px;display:flex;flex-direction:column;gap:6px;flex:1}
 .dispo .art b{font-size:14.5px;line-height:1.25}
@@ -1001,8 +1008,15 @@ function rendreListe(){
 }
 /* ---------- panier : bijoux composés + bijoux disponibles ---------- */
 let STOCK=[];                                   // bijoux prêts à porter (admin → public.pretAPorter)
-const PANIER={ compos:[], articles:[], cheques:[] };
-try{ const m=JSON.parse(localStorage.getItem("bv_panier")||"null"); if(m&&Array.isArray(m.compos)&&Array.isArray(m.articles)){ PANIER.compos=m.compos.slice(0,10); PANIER.articles=m.articles.map(String).slice(0,20); PANIER.cheques=Array.isArray(m.cheques)?m.cheques.slice(0,10):[]; } }catch(e){}
+const PANIER={ compos:[], articles:[], cheques:[], qtes:{} };
+try{ const m=JSON.parse(localStorage.getItem("bv_panier")||"null"); if(m&&Array.isArray(m.compos)&&Array.isArray(m.articles)){ PANIER.compos=m.compos.slice(0,10); PANIER.articles=m.articles.map(String).slice(0,20); PANIER.cheques=Array.isArray(m.cheques)?m.cheques.slice(0,10):[]; if(m.qtes&&typeof m.qtes==="object") PANIER.qtes=m.qtes; } }catch(e){}
+/* favoris des clientes (gardés sur leur téléphone) */
+let FAVORIS=[]; try{ const f=JSON.parse(localStorage.getItem("bv_favoris")||"[]"); if(Array.isArray(f)) FAVORIS=f.map(String).slice(0,100); }catch(e){}
+function garderFavoris(){ try{ localStorage.setItem("bv_favoris",JSON.stringify(FAVORIS)); }catch(e){} }
+/* promo et quantités des bijoux disponibles */
+const prixDe=a=>(a.promo>0&&a.promo<a.prix)?a.promo:a.prix;
+const maxDe=a=>a.vendu?0:(a.stock===null?1:Math.max(0,a.stock));
+const qteDe=id=>{ const a=articleDe(id); return a?Math.max(1,Math.min(maxDe(a)||1,Math.round(Number(PANIER.qtes[id])||1))):1; };
 function garderPanier(){ try{ localStorage.setItem("bv_panier",JSON.stringify(PANIER)); }catch(e){} }
 const articleDe=id=>STOCK.find(a=>a.id===id);
 function optionsCompo(){
@@ -1022,8 +1036,8 @@ function totalPanier(){
   const physique=compos.length+arts.length, port=(physique&&etat.livraison==="mr"&&LIV.mr)?LIV.mrPrix:0;
   const express=expressActif()?compos.length*EXPRESS.prix:0;
   const totCheques=cheques.reduce((t,x)=>t+x.montant+(x.reception==="poste"?CHEQ.fraisPostal:0),0);
-  const totCompos=compos.reduce((t,x)=>t+x.total,0)+express, totArts=arts.reduce((t,x)=>t+(Number(x.prix)||0),0);
-  const nb=compos.length+arts.length+cheques.length;
+  const totCompos=compos.reduce((t,x)=>t+x.total,0)+express, totArts=arts.reduce((t,x)=>t+prixDe(x)*qteDe(x.id),0);
+  const nb=compos.length+arts.reduce((t,x)=>t+qteDe(x.id),0)+cheques.length;
   return { compos, arts, cheques, port, express, nb, totCompos, totArts, totCheques, total:totCompos+totArts+totCheques+port, aPartirDe:compos.some(x=>x.totalAPartirDe) };
 }
 function rendreRecap(){
@@ -1042,7 +1056,7 @@ function rendreRecap(){
     `<div class="l sous-total"><span>Prix indicatif de ${P.compos.length>1?"mes créations":"ma création"}<small>à régler après validation du prémontage</small></span><b>${P.aPartirDe?"dès ":""}${euros(P.totCompos)}</b></div>`;
   if(P.arts.length||P.cheques.length){
     h+=`<div class="titre">🛍 À régler maintenant</div>`+
-      P.arts.map(a=>`<div class="item">${a.src?`<img src="${esc(imgSrc(a.src))}" alt="">`:""}<span><b>${esc(a.nom)}</b><small>Bijou disponible</small></span><b>${euros(Number(a.prix)||0)}</b><button data-rma="${esc(a.id)}" aria-label="Retirer">✕</button></div>`).join("")+
+      P.arts.map(a=>`<div class="item">${a.src?`<img src="${esc(imgSrc(a.src))}" alt="">`:""}<span><b>${esc(a.nom)}</b><small>Bijou disponible${prixDe(a)<a.prix?" · en promo":""}${qteDe(a.id)>1?" · "+euros(prixDe(a))+" pièce":""}</small>${maxDe(a)>1?`<span class="qte"><button data-aqm="${esc(a.id)}" aria-label="Un de moins">−</button><em>${qteDe(a.id)}</em><button data-aqp="${esc(a.id)}" aria-label="Un de plus">+</button></span>`:""}</span><b>${euros(prixDe(a)*qteDe(a.id))}</b><button data-rma="${esc(a.id)}" aria-label="Retirer">✕</button></div>`).join("")+
       P.cheques.map((x,i)=>`<div class="item"><span><b>🎁 Chèque cadeau</b> pour ${esc(x.pour)}<small>${x.reception==="poste"?"Envoi postal"+(CHEQ.fraisPostal?" (+ "+euros(CHEQ.fraisPostal)+")":""):"Retrait chez "+esc(LIV.retraitNom)}${x.de?" · de la part de "+esc(x.de):""}</small></span><b>${euros(x.montant)}</b><button data-rmq="${i}" aria-label="Retirer">✕</button></div>`).join("");
   }
   if(!P.nb){ el("recap").innerHTML=`<div class="vide">Ajoutez au moins une breloque${STOCK.some(a=>!a.vendu&&!a.cache)?` ou un <a href="#bijoux" style="color:inherit">bijou disponible</a>`:""}.</div>`; }
@@ -1117,16 +1131,18 @@ el("btnCheque").onclick=()=>{
 /* ---------- bijoux disponibles : sous-rubriques et finition ---------- */
 const CATS=[["collier","Colliers"],["bracelet","Bracelets"],["bague","Bagues"],["boucles","Boucles d'oreilles"],["cheville","Chevillères"]];
 const FINS=[["or","Doré"],["argent","Argenté"]];
-const filtre={ cat:"", fin:"" };
-document.addEventListener("click",e=>{ const b=e.target.closest("[data-fcat],[data-ffin]"); if(!b) return;
-  if(b.dataset.fcat!==undefined) filtre.cat=filtre.cat===b.dataset.fcat?"":b.dataset.fcat;
+const filtre={ cat:"", fin:"", fav:false };
+document.addEventListener("click",e=>{ const b=e.target.closest("[data-fcat],[data-ffin],[data-ffav]"); if(!b) return;
+  if(b.dataset.ffav!==undefined){ filtre.fav=!filtre.fav; rendreStock(); return; }
+  if(b.dataset.fcat!==undefined){ filtre.cat=filtre.cat===b.dataset.fcat?"":b.dataset.fcat; if(!b.dataset.fcat) filtre.fav=false; }
   if(b.dataset.ffin!==undefined) filtre.fin=filtre.fin===b.dataset.ffin?"":b.dataset.ffin;
   rendreStock(); });
 
 /* bijoux disponibles */
 function carteArticle(a){
   const dans=PANIER.articles.includes(a.id);
-  return `<div class="art ${a.vendu?"vendu":""}">${a.src?`<img src="${esc(imgSrc(a.src))}" alt="${esc(a.nom)}" loading="lazy" data-zoom>`:""}<div class="bas"><b>${esc(a.nom)}</b><span class="px">${a.vendu?"Vendu":euros(Number(a.prix)||0)}</span>
+  const fav=FAVORIS.includes(a.id), promo=!a.vendu&&prixDe(a)<a.prix, m=maxDe(a);
+  return `<div class="art ${a.vendu?"vendu":""}"><button class="coeur ${fav?"on":""}" data-fav="${esc(a.id)}" aria-label="${fav?"Retirer de mes favoris":"Ajouter à mes favoris"}">${fav?"♥":"♡"}</button>${promo?`<span class="promo-badge">PROMO</span>`:""}${a.src?`<img src="${esc(imgSrc(a.src))}" alt="${esc(a.nom)}" loading="lazy" data-zoom>`:""}<div class="bas"><b>${esc(a.nom)}</b><span class="px">${a.vendu?"Vendu":promo?`<s>${euros(a.prix)}</s><span class="pp">${euros(prixDe(a))}</span>`:euros(a.prix)}</span>${m>1&&m<=3?`<span class="reste">Plus que ${m} en stock</span>`:""}
     ${a.vendu?`<button disabled>Déjà vendu</button>`:`<button class="${dans?"dans":""}" data-art="${esc(a.id)}">${dans?"✓ Dans le panier":"Ajouter au panier"}</button>`}</div></div>`;
 }
 function rendreStock(){
@@ -1134,9 +1150,10 @@ function rendreStock(){
   el("secDispo").hidden=!dispo.length;
   el("dispoAccueil").innerHTML=dispo.slice(0,8).map(carteArticle).join("");
   const cats=CATS.filter(c=>vis.some(a=>a.categorie===c[0])), fins=FINS.filter(f=>vis.some(a=>a.finition===f[0]));
-  el("filtresDispo").innerHTML=(cats.length?`<button class="onglet ${!filtre.cat?"on":""}" data-fcat="">Tout</button>`+cats.map(c=>`<button class="onglet ${filtre.cat===c[0]?"on":""}" data-fcat="${c[0]}">${c[1]}</button>`).join(""):"")+
+  const nbFav=vis.filter(a=>FAVORIS.includes(a.id)).length; if(!nbFav) filtre.fav=false;
+  el("filtresDispo").innerHTML=(cats.length||nbFav?`<button class="onglet ${!filtre.cat&&!filtre.fav?"on":""}" data-fcat="">Tout</button>`+(nbFav?`<button class="onglet ${filtre.fav?"on":""}" data-ffav>♥ Mes favoris (${nbFav})</button>`:"")+cats.map(c=>`<button class="onglet ${filtre.cat===c[0]?"on":""}" data-fcat="${c[0]}">${c[1]}</button>`).join(""):"")+
     (fins.length>1?`<span class="sep"></span>`+fins.map(f=>`<button class="onglet ${filtre.fin===f[0]?"on":""}" data-ffin="${f[0]}">${f[1]}</button>`).join(""):"");
-  const ok=a=>(!filtre.cat||a.categorie===filtre.cat)&&(!filtre.fin||a.finition===filtre.fin);
+  const ok=a=>(!filtre.cat||a.categorie===filtre.cat)&&(!filtre.fin||a.finition===filtre.fin)&&(!filtre.fav||FAVORIS.includes(a.id));
   const liste=dispo.concat(vis.filter(a=>a.vendu)).filter(ok);
   el("dispoListe").innerHTML=!vis.length?`<p class="sous">Pas de bijou disponible pour le moment.</p>`:liste.length?liste.map(carteArticle).join(""):`<p class="sous" style="grid-column:1/-1">Aucun bijou dans cette sélection pour le moment.</p>`;
 }
@@ -1160,7 +1177,13 @@ document.addEventListener("click",e=>{
   else if(d.mousq){ etat.mousqueton=!etat.mousqueton; rendreOptions(); rendreRecap(); }
   else if(d.anneau){ etat.anneau=d.anneau; rendreOptions(); rendreApercu(); rendreRecap(); }
   else if(d.art){ const i=PANIER.articles.indexOf(d.art); if(i<0){ PANIER.articles.push(d.art); toast("Ajouté au panier ✓"); } else PANIER.articles.splice(i,1); garderPanier(); rendreStock(); rendreRecap(); }
-  else if(d.rma){ PANIER.articles=PANIER.articles.filter(x=>x!==d.rma); garderPanier(); rendreStock(); rendreRecap(); }
+  else if(d.rma){ PANIER.articles=PANIER.articles.filter(x=>x!==d.rma); delete PANIER.qtes[d.rma]; garderPanier(); rendreStock(); rendreRecap(); }
+  else if(d.fav){ const i=FAVORIS.indexOf(d.fav); if(i<0){ FAVORIS.push(d.fav); toast("Ajouté à mes favoris ♥"); } else FAVORIS.splice(i,1); garderFavoris(); rendreStock(); }
+  else if(d.aqp||d.aqm){ const id=d.aqp||d.aqm, a=articleDe(id); if(!a) return; const q=qteDe(id)+(d.aqp?1:-1);
+    if(q<1){ PANIER.articles=PANIER.articles.filter(x=>x!==id); delete PANIER.qtes[id]; }
+    else if(q>maxDe(a)){ toast("Plus que "+maxDe(a)+" en stock"); return; }
+    else PANIER.qtes[id]=q;
+    garderPanier(); rendreStock(); rendreRecap(); }
   else if(d.rmc!==undefined){ PANIER.compos.splice(+d.rmc,1); garderPanier(); rendreRecap(); }
   else if(d.rmq!==undefined){ PANIER.cheques.splice(+d.rmq,1); garderPanier(); rendreRecap(); }
   else if(d.voirplanche){ zoom(el("plancheImg").src); }
@@ -1290,11 +1313,11 @@ el("btnEnvoyer").onclick=async()=>{
     }
     if(aPayer){
       const o=Object.assign({},P.arts.length?livr:{},{"Paiement":parCarte?"Carte bancaire":LIV.iban?"Virement bancaire":"À convenir"});
-      paye=await envoyerCommande({ type:"commande", panier:[], articles:P.arts.map(a=>a.id), cheques:P.cheques, port:portPaye, options:o,
+      paye=await envoyerCommande({ type:"commande", panier:[], articles:P.arts.map(a=>({id:a.id,qte:qteDe(a.id)})), cheques:P.cheques, port:portPaye, options:o,
         total:P.totArts+P.totCheques+portPaye, client });
     }
     const demo=(perso&&perso.demo)||(paye&&paye.demo);
-    PANIER.compos=[]; PANIER.articles=[]; PANIER.cheques=[]; garderPanier();
+    PANIER.compos=[]; PANIER.articles=[]; PANIER.cheques=[]; PANIER.qtes={}; garderPanier();
     etat.choix=[]; etat.relais=null; etat.express=false;
     const txtPerso=perso&&!perso.demo?`Votre demande de personnalisation n° ${perso.numero} est bien envoyée 💛 Je réalise le prémontage et je vous envoie une photo par e-mail. Le paiement ne vous sera demandé qu'après votre validation.`:"";
     if(paye&&!demo&&parCarte&&paye.id){
@@ -1395,8 +1418,9 @@ function chargerBoutique(){
     }
     AVIS=(Array.isArray(p.avis)?p.avis:[]).filter(a=>a&&a.texte).slice(0,30); rendreAvis();
     if(Array.isArray(p.galerie)&&p.galerie.length){ GALERIE=p.galerie.filter(x=>x&&x.src); rendreGaleries(); }
-    STOCK=(Array.isArray(p.pretAPorter)?p.pretAPorter:[]).filter(a=>a&&a.id).map(a=>({id:String(a.id),nom:String(a.nom||""),prix:Number(a.prix)||0,src:String(a.src||""),vendu:!!a.vendu,cache:!!a.cache,categorie:String(a.categorie||""),finition:String(a.finition||"")}));
-    PANIER.articles=PANIER.articles.filter(id=>{ const a=articleDe(id); return a&&!a.vendu&&!a.cache; }); garderPanier();
+    STOCK=(Array.isArray(p.pretAPorter)?p.pretAPorter:[]).filter(a=>a&&a.id).map(a=>({id:String(a.id),nom:String(a.nom||""),prix:Number(a.prix)||0,src:String(a.src||""),vendu:!!a.vendu,cache:!!a.cache,stock:typeof a.stock==="number"?a.stock:null,promo:Number(a.promo)||0,categorie:String(a.categorie||""),finition:String(a.finition||"")}));
+    PANIER.articles=PANIER.articles.filter(id=>{ const a=articleDe(id); return a&&!a.vendu&&!a.cache; });
+    Object.keys(PANIER.qtes).forEach(id=>{ if(!PANIER.articles.includes(id)) delete PANIER.qtes[id]; else PANIER.qtes[id]=qteDe(id); }); garderPanier();
     rendreStock(); rendreRecap();
   }).catch(()=>{});
 }
